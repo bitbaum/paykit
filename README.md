@@ -76,6 +76,35 @@ The seller publishes a product on [OrangeCat](https://orangecat.ch) and connects
 - The webhook is authenticated with `X-OrangeCat-Signature` (`t=<unix>,v1=<HMAC-SHA-256 of "${t}.${rawBody}">`, five minutes' tolerance). Pass the body exactly as received.
 - `@bitbaum/paykit/orangecat` uses `node:crypto` and belongs on the server. `@bitbaum/paykit/checkout` and the root entry run anywhere.
 
+### Cards, TWINT and wallets through a Stripe account
+
+The seller has a [Stripe](https://stripe.com) account. The provider asks Stripe for a Checkout Session, a payment page Stripe hosts, and sends the buyer there. No card number reaches the app.
+
+```ts
+import { stripeProvider } from '@bitbaum/paykit/stripe';
+
+const month: Plan = { id: 'month', days: 30, price: { amount: 1200, currency: 'CHF' }, providerRef: 'pass-30' };
+const provider = stripeProvider({
+  secretKey: process.env.STRIPE_SECRET_KEY,
+  webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+  successUrl: 'https://app.example/pass/checkout/{CHECKOUT_SESSION_ID}',
+  cancelUrl: 'https://app.example/pass',
+});
+
+const checkout = await provider.createCheckout({ plan: month, reference: user.id });
+// checkout.payUrl is Stripe's page; there is no checkout.invoice to draw.
+```
+
+- Which ways to pay are offered is the seller's Stripe Dashboard, not this code. No `payment_method_types` is sent, so Stripe shows every method the account has switched on that fits the currency. [TWINT](https://docs.stripe.com/payments/twint) needs a price in `CHF` and is limited to 5000.00 CHF a payment.
+- It is one payment (`mode=payment`), never a subscription.
+- `plan.price.amount` is in the currency's smallest unit (`1200` is CHF 12.00). A `providerRef` that is a Stripe Price id (`price_…`) charges that price instead; `applySettlement` still checks what arrived against the stored amount.
+- `reference` is sent as `client_reference_id` so a payment can be found in the Dashboard. `sendReference: false` sends nothing about the buyer; settling does not need it.
+- Stripe replaces `{CHECKOUT_SESSION_ID}` in `successUrl` and `cancelUrl` with the session's id, which is the checkout's `id`.
+- Point a Stripe webhook endpoint at the app for `checkout.session.completed` and `checkout.session.async_payment_succeeded`. It is authenticated with `Stripe-Signature` (`t=<unix>,v1=<HMAC-SHA-256 of "${t}.${rawBody}">`, five minutes' tolerance, several `v1` while a secret is rolled). A session that finished but is not paid yet settles nothing; the second event follows when the money is there.
+- No Stripe SDK is used. `@bitbaum/paykit/stripe` uses `node:crypto` and belongs on the server.
+
+An app can offer more than one provider at once: each stored checkout says which provider made it, and each provider gets its own webhook path.
+
 ## Licence
 
 MIT

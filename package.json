@@ -1,7 +1,7 @@
 {
   "name": "@bitbaum/paykit",
-  "version": "0.3.0",
-  "description": "Let a website get paid without holding the money. Sell time-boxed passes through a payment provider (Bitcoin through an OrangeCat account), classify a pasted Bitcoin receive string, and record a shown code (Twint, another currency) the visitor pays in their own app.",
+  "version": "0.4.0",
+  "description": "Let a website get paid without holding the money. Sell time-boxed passes through a payment provider (Bitcoin through an OrangeCat account; cards, TWINT and wallets through a Stripe account), classify a pasted Bitcoin receive string, and record a shown code (Twint, another currency) the visitor pays in their own app.",
   "license": "MIT",
   "author": "Mao Nakamoto",
   "homepage": "https://bitbaum.orangecat.ch/packages/paykit/",
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/bitbaum/paykit/issues"
   },
-  "keywords": ["bitcoin", "lightning", "payments", "headless", "checkout", "webhook", "orangecat"],
+  "keywords": ["bitcoin", "lightning", "payments", "headless", "checkout", "webhook", "orangecat", "stripe", "twint"],
   "type": "module",
   "sideEffects": false,
   "packageManager": "pnpm@11.25.0",
@@ -35,6 +35,10 @@
     "./orangecat": {
       "types": "./dist/orangecat/index.d.ts",
       "default": "./dist/orangecat/index.js"
+    },
+    "./stripe": {
+      "types": "./dist/stripe/index.d.ts",
+      "default": "./dist/stripe/index.js"
     }
   },
   "scripts": {
