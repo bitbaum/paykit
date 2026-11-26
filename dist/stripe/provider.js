@@ -9,8 +9,8 @@ export class StripeError extends Error {
     status;
     constructor(message, status) {
         super(message);
-        this.status = status;
         this.name = "StripeError";
+        this.status = status;
     }
 }
 function isRecord(value) {

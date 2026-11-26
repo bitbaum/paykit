@@ -73,12 +73,11 @@ export const STRIPE_COMPLETED_EVENT = "checkout.session.completed";
 export const STRIPE_ASYNC_PAID_EVENT = "checkout.session.async_payment_succeeded";
 
 export class StripeError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
     this.name = "StripeError";
+    this.status = status;
   }
 }
 
