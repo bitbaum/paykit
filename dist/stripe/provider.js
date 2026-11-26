@@ -59,7 +59,8 @@ export function stripeProvider(config) {
             }
             const form = new URLSearchParams();
             form.set("mode", "payment");
-            form.set("client_reference_id", reference);
+            if (config.sendReference !== false)
+                form.set("client_reference_id", reference);
             form.set("success_url", config.successUrl);
             form.set("cancel_url", config.cancelUrl);
             form.set("metadata[plan_id]", plan.id);

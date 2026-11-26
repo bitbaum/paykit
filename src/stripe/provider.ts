@@ -39,8 +39,10 @@ import { STRIPE_SIGNATURE_HEADER, verifyStripeSignature } from "./signature.js";
  *   replaces the literal `{CHECKOUT_SESSION_ID}` in either with the
  *   session's id, which is this checkout's `id`.
  * - THE BUYER. `reference` is sent as `client_reference_id`, so the payment
- *   can be found in the Dashboard. A settlement is still matched through the
- *   checkout the app stored, never through what the event says.
+ *   can be found in the Dashboard, unless `sendReference` is false: an app
+ *   that tells its payment processor nothing about its accounts turns it
+ *   off. A settlement is matched through the checkout the app stored either
+ *   way, never through what the event says.
  *
  * No Stripe SDK: three HTTPS calls and one HMAC, so the package stays
  * without dependencies.
@@ -56,6 +58,8 @@ export type StripeConfig = {
   cancelUrl: string;
   /** What the line on Stripe's page is called. Default: the plan's id. */
   productName?: (plan: CheckoutInput["plan"]) => string;
+  /** Send the app's `reference` to Stripe as `client_reference_id`. Default true. */
+  sendReference?: boolean;
   /** Stripe's page in this language (`de`, `fr`, `it`, `en`, …). Default: Stripe decides from the browser. */
   locale?: string;
   /** Default `https://api.stripe.com`. */
@@ -131,7 +135,7 @@ export function stripeProvider(config: StripeConfig): PaymentProvider {
       }
       const form = new URLSearchParams();
       form.set("mode", "payment");
-      form.set("client_reference_id", reference);
+      if (config.sendReference !== false) form.set("client_reference_id", reference);
       form.set("success_url", config.successUrl);
       form.set("cancel_url", config.cancelUrl);
       form.set("metadata[plan_id]", plan.id);

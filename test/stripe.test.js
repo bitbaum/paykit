@@ -100,6 +100,16 @@ test('createCheckout asks for a one-time hosted payment and names no payment met
   assert.equal('invoice' in checkout, false);
 });
 
+test('with sendReference off, Stripe is told nothing about who is buying', async () => {
+  let body = '';
+  const provider = stripeProvider({ ...urls, secretKey: 'sk_test_x', sendReference: false, fetch: async (_url, init) => ((body = init.body), json(200, session())) });
+  const checkout = await provider.createCheckout({ plan: month, reference: 'user-1' });
+  assert.equal(body.includes('user-1'), false);
+  assert.equal(new URLSearchParams(body).has('client_reference_id'), false);
+  // The app still knows whose it is: the checkout it stores.
+  assert.equal(checkout.reference, 'user-1');
+});
+
 test('a plan whose providerRef is a Stripe price charges that price', async () => {
   let body = '';
   const provider = stripeProvider({ ...urls, secretKey: 'sk_test_x', fetch: async (_url, init) => ((body = init.body), json(200, session())) });
