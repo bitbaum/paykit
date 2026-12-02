@@ -5,6 +5,13 @@ linked below. Git commit dates are source dates, not inferred npm publication
 dates. A GitHub release does not itself establish npm publication.
 Application adoption and deployment evidence are tracked separately.
 
+## 0.5.0
+
+- `@bitbaum/paykit/plans/react`: `PlansScreen` (three cards max, yearly toggle on by default with an honest saving, one button per card, paid card first on a phone, a "Models" row, trust lines, `salesEnabled` off reads "Coming soon, get notified" and collects an email through `onNotify`), `CheckoutSheet` (Bitcoin, Card, TWINT in one tap) and `OwnKeySheet` (paste a key, only the last four shown back). All words are `labels`.
+- `@bitbaum/paykit/plans`: `definePlans` (refuses "unlimited" and token counts), `yearlySaving`, `formatChf`, `startPlanCheckout` (Bitcoin through the OrangeCat provider priced in SAT from the app's rate, card and TWINT through Stripe), `availableMethods`.
+- `@bitbaum/paykit/stripe`: `stripeTestOnlyProvider` — Stripe only when `STRIPE_TEST_ONLY=1`, and a live key is refused (`StripeLiveKeyRefusedError`).
+- `react` is an optional peer dependency; the root, `/checkout`, `/orangecat`, `/stripe` and `/plans` entries stay React-free.
+
 ## 0.4.0
 
 - `@bitbaum/paykit/stripe`: a second provider, cards, TWINT and wallets through a Stripe account. One-time hosted Checkout Sessions, the session read back for `status`, and the `Stripe-Signature` webhook check. Which methods are offered is the seller's Stripe Dashboard. No Stripe SDK and no new dependency.
