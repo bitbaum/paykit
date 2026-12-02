@@ -1,3 +1,4 @@
+import type React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -293,29 +294,147 @@ describe("checkout", () => {
     ]);
   });
 
-  it("the sheet asks once and navigates to the pay page", async () => {
+  async function mount(node: React.ReactElement) {
     const el = document.createElement("div");
     document.body.appendChild(el);
+    await act(async () => createRoot(el).render(node));
+    return el;
+  }
+  const radio = (el: HTMLElement, id: string) =>
+    el.querySelector(`[data-method=${id}] input`) as HTMLInputElement;
+
+  it("is one 'Pay X to Y' screen with one primary button, and navigates on it", async () => {
     const navigate = vi.fn();
     const onPay = vi.fn().mockResolvedValue("https://pay/x");
-    await act(async () =>
-      createRoot(el).render(
-        <CheckoutSheet
-          summary="Plus, yearly"
-          methods={["bitcoin", "card", "twint"]}
-          onPay={onPay}
-          navigate={navigate}
-          testMode
-        />,
-      ),
+    const el = await mount(
+      <CheckoutSheet
+        recipient="Heidi"
+        amountChf={90}
+        summary="Plus, yearly"
+        methods={["bitcoin", "card", "twint"]}
+        onPay={onPay}
+        navigate={navigate}
+        testMode
+      />,
     );
-    expect(el.textContent).toContain("Test mode: no real payment is taken.");
+    expect(el.querySelector("h3")!.textContent!.replace(/\s/g, " ")).toBe("Pay CHF 90 to Heidi");
+    expect(el.querySelectorAll(".pk-cta")).toHaveLength(1);
+    expect(el.querySelectorAll("input[type=radio]")).toHaveLength(3);
+    expect(radio(el, "bitcoin").checked).toBe(true);
+    expect(el.textContent).toContain("Bitcoin via OrangeCat");
     expect(el.textContent).toContain("does not renew by itself");
+    expect(el.textContent).not.toMatch(/lightning/i);
+    // test-mode line only when a Stripe method is picked
+    expect(el.textContent).not.toContain("Test mode");
+    await act(async () => radio(el, "twint").click());
+    expect(el.textContent).toContain("Test mode: no real payment is taken.");
+    expect(el.querySelector(".pk-cta")!.textContent!.replace(/\s/g, " ")).toBe("Pay CHF 90");
     await act(async () => {
-      (el.querySelectorAll(".pk-cta")[2] as HTMLElement).click();
+      (el.querySelector(".pk-cta") as HTMLElement).click();
     });
     expect(onPay).toHaveBeenCalledWith("twint");
     expect(navigate).toHaveBeenCalledWith("https://pay/x");
+  });
+
+  it("shows sats only while Bitcoin is picked, and extra methods only by config", async () => {
+    const onPay = vi.fn().mockResolvedValue("https://pay/y");
+    const el = await mount(
+      <CheckoutSheet
+        recipient="Heidi"
+        amountChf={9}
+        sats={12345}
+        methods={["bitcoin", "card"]}
+        extraMethods={[{ id: "invoice", label: "Bank transfer" }]}
+        onPay={onPay}
+        navigate={() => {}}
+      />,
+    );
+    expect(el.querySelector("[data-sats]")!.textContent).toBe("About 12,345 sats");
+    expect(el.textContent).toContain("Bank transfer");
+    await act(async () => radio(el, "invoice").click());
+    expect(el.querySelector("[data-sats]")).toBeNull();
+    await act(async () => {
+      (el.querySelector(".pk-cta") as HTMLElement).click();
+    });
+    expect(onPay).toHaveBeenCalledWith("invoice");
+    const plain = await mount(
+      <CheckoutSheet recipient="H" amountChf={9} methods={["bitcoin"]} onPay={onPay} />,
+    );
+    expect(plain.querySelectorAll("input[type=radio]")).toHaveLength(1);
+    expect(plain.textContent).not.toContain("Bank transfer");
+  });
+
+  it("Scan QR (Bitcoin only) shows the code and a copy button as its one primary", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const onShowQr = vi.fn().mockResolvedValue("lnbc1invoicecode");
+    const el = await mount(
+      <CheckoutSheet
+        recipient="Heidi"
+        amountChf={90}
+        sats={120000}
+        methods={["bitcoin", "card"]}
+        onPay={async () => "https://pay"}
+        onShowQr={onShowQr}
+        renderQr={(v) => <svg data-qr-for={v} />}
+      />,
+    );
+    const link = () =>
+      [...el.querySelectorAll("button.pk-link")].find((b) =>
+        /Scan QR/.test(b.textContent ?? ""),
+      ) as HTMLElement | undefined;
+    expect(link()).toBeDefined();
+    await act(async () => radio(el, "card").click());
+    expect(link()).toBeUndefined();
+    await act(async () => radio(el, "bitcoin").click());
+    await act(async () => link()!.click());
+    expect(onShowQr).toHaveBeenCalledTimes(1);
+    expect(el.querySelector("[data-screen=scan]")).not.toBeNull();
+    expect(el.querySelector("[data-qr] svg")!.getAttribute("data-qr-for")).toBe(
+      "lnbc1invoicecode",
+    );
+    expect(el.textContent).toContain("About 120,000 sats");
+    expect(el.textContent).not.toMatch(/lightning/i);
+    const primaries = el.querySelectorAll(".pk-cta");
+    expect(primaries).toHaveLength(1);
+    await act(async () => (primaries[0] as HTMLElement).click());
+    expect(writeText).toHaveBeenCalledWith("lnbc1invoicecode");
+    expect(el.querySelector("[role=status]")!.textContent).toBe("Copied");
+    await act(async () => (el.querySelector("button.pk-link") as HTMLElement).click());
+    expect(el.querySelector("[data-screen=pay]")).not.toBeNull();
+  });
+
+  it("a failed start says so, keeps the choice and re-enables the button", async () => {
+    const el = await mount(
+      <CheckoutSheet
+        recipient="Heidi"
+        amountChf={9}
+        methods={["bitcoin", "card"]}
+        onPay={async () => {
+          throw new Error("x");
+        }}
+      />,
+    );
+    await act(async () => radio(el, "card").click());
+    await act(async () => {
+      (el.querySelector(".pk-cta") as HTMLElement).click();
+    });
+    expect(el.querySelector("[role=alert]")!.textContent).toContain("did not work");
+    expect(radio(el, "card").checked).toBe(true);
+    expect((el.querySelector(".pk-cta") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("is keyboard-reachable: native radios in a labelled dialog, 390px-safe width", () => {
+    const out = renderToStaticMarkup(
+      <CheckoutSheet recipient="Heidi" amountChf={9} methods={["bitcoin", "card", "twint"]} onPay={async () => ""} />,
+    );
+    expect(out).toContain('aria-labelledby="pk-co-title"');
+    expect(out).toContain("<legend");
+    expect(out).toContain("max-width:420px");
+    expect(out).toContain("outline:3px solid");
   });
 });
 

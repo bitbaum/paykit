@@ -42,6 +42,23 @@ const CSS = `
 .pk-toggle button[aria-pressed=true]{background:var(--pk-accent,#101828);color:var(--pk-on-accent,#fff)}
 .pk-trust{margin:16px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--pk-muted,#475467)}
 .pk-own{display:inline-block;margin-top:12px;padding:0;border:0;background:none;color:var(--pk-muted,#475467);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+.pk-sheet{display:grid;gap:14px;box-sizing:border-box;max-width:420px;width:100%;margin:0 auto;padding:20px;color:var(--pk-text,#101828)}
+.pk-methods{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.pk-opt{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 14px;border:1px solid var(--pk-border,#d0d5dd);border-radius:10px;background:var(--pk-card,#fff);cursor:pointer}
+.pk-opt input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.pk-opt::before{content:"";flex:none;width:18px;height:18px;border:2px solid var(--pk-muted,#475467);border-radius:50%;box-sizing:border-box}
+.pk-opt:has(input:checked){border-color:var(--pk-accent,#101828);box-shadow:0 0 0 1px var(--pk-accent,#101828)}
+.pk-opt:has(input:checked)::before{border-color:var(--pk-accent,#101828);background:radial-gradient(var(--pk-accent,#101828) 45%,transparent 50%)}
+.pk-opt:has(input:focus-visible){outline:3px solid var(--pk-focus,#2563eb);outline-offset:2px}
+.pk-opt-body{display:grid;gap:2px}.pk-opt-body small{color:var(--pk-muted,#475467);font-size:13px}
+.pk-sats,.pk-hint{margin:0;font-size:14px;color:var(--pk-muted,#475467)}
+.pk-qr{display:flex;justify-content:center;padding:12px;border:1px solid var(--pk-border,#d0d5dd);border-radius:12px;background:#fff}
+.pk-qr svg,.pk-qr img,.pk-qr canvas{max-width:100%;height:auto}
+.pk-code{display:block;max-height:4.5em;overflow:auto;overflow-wrap:anywhere;padding:8px 10px;border-radius:8px;background:var(--pk-code-bg,#f2f4f7);font-size:12px}
+.pk-link{min-height:44px;padding:0 8px;border:0;background:none;color:var(--pk-text,#101828);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+.pk-cta:disabled{opacity:.6;cursor:default}
+.pk-cta:focus-visible,.pk-link:focus-visible,.pk-own:focus-visible,.pk-toggle button:focus-visible{outline:3px solid var(--pk-focus,#2563eb);outline-offset:2px}
+.pk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function PlansScreen(props) {
@@ -87,33 +104,90 @@ function Features(props) {
     return (_jsxs(_Fragment, { children: [_jsx("ul", { className: "pk-feats", children: props.features.map((f) => (_jsx("li", { children: f }, f))) }), _jsxs("dl", { className: "pk-models", children: [_jsx("dt", { children: props.label }), _jsx("dd", { children: props.models })] })] }));
 }
 export const DEFAULT_CHECKOUT_LABELS = {
-    title: "How would you like to pay?",
-    bitcoin: "Bitcoin",
+    title: (amount, recipient) => `Pay ${amount} to ${recipient}`,
+    chooseMethod: "Pay with",
+    bitcoin: "Bitcoin via OrangeCat",
     card: "Card",
     twint: "TWINT",
     bitcoinNote: "One payment. It does not renew by itself.",
+    cardNote: "Visa, Mastercard and wallets",
+    twintNote: "Pay with the TWINT app",
+    pay: (amount) => `Pay ${amount}`,
+    sats: (n) => `About ${n} sats`,
+    scanQr: "Scan QR code",
+    scanTitle: "Scan with your Bitcoin wallet",
+    scanHint: "Open your wallet, scan the code, confirm. This page updates when the payment arrives.",
+    copy: "Copy payment code",
+    copied: "Copied",
+    back: "Back",
     testMode: "Test mode: no real payment is taken.",
     working: "One moment…",
     failed: "That did not work. Please try again.",
-    cancel: "Back",
 };
 export function CheckoutSheet(props) {
     const L = { ...DEFAULT_CHECKOUT_LABELS, ...props.labels };
-    const [busy, setBusy] = useState(null);
+    const locale = props.locale ?? "en";
+    const options = [
+        ...props.methods.map((m) => ({
+            id: m,
+            label: L[m],
+            note: m === "bitcoin" ? L.bitcoinNote : m === "card" ? L.cardNote : L.twintNote,
+        })),
+        ...(props.extraMethods ?? []),
+    ];
+    const [picked, setPicked] = useState(options[0]?.id ?? "");
+    const [busy, setBusy] = useState(false);
     const [failed, setFailed] = useState(false);
+    const [code, setCode] = useState(null);
+    const [copied, setCopied] = useState(false);
     const go = props.navigate ?? ((url) => window.location.assign(url));
-    async function pay(method) {
-        setBusy(method);
+    const amount = formatChf(props.amountChf, locale);
+    const title = L.title(amount, props.recipient);
+    const bitcoinPicked = picked === "bitcoin";
+    const showSats = bitcoinPicked && props.sats !== undefined && props.sats > 0;
+    async function pay() {
+        setBusy(true);
         setFailed(false);
         try {
-            go(await props.onPay(method));
+            go(await props.onPay(picked));
         }
         catch {
             setFailed(true);
-            setBusy(null);
+            setBusy(false);
         }
     }
-    return (_jsxs("div", { role: "dialog", "aria-modal": "true", "aria-label": L.title, "data-checkout-sheet": true, style: { display: "grid", gap: 12 }, children: [_jsx("style", { children: CSS }), _jsx("h3", { style: { margin: 0 }, children: L.title }), _jsx("p", { style: { margin: 0 }, children: props.summary }), props.methods.map((m) => (_jsxs("div", { children: [_jsx("button", { type: "button", className: "pk-cta", disabled: busy !== null, onClick: () => pay(m), children: busy === m ? L.working : L[m] }), m === "bitcoin" ? _jsx("small", { children: L.bitcoinNote }) : null] }, m))), props.testMode && props.methods.some((m) => m !== "bitcoin") ? (_jsx("small", { children: L.testMode })) : null, failed ? _jsx("span", { role: "alert", children: L.failed }) : null, props.onClose ? (_jsx("button", { type: "button", className: "pk-own", onClick: props.onClose, children: L.cancel })) : null] }));
+    async function scan() {
+        if (!props.onShowQr)
+            return;
+        setBusy(true);
+        setFailed(false);
+        try {
+            setCode(await props.onShowQr());
+        }
+        catch {
+            setFailed(true);
+        }
+        setBusy(false);
+    }
+    async function copy() {
+        if (code === null)
+            return;
+        try {
+            await navigator.clipboard.writeText(code);
+            setCopied(true);
+        }
+        catch {
+            setCopied(false);
+        }
+    }
+    const head = (_jsxs("header", { style: { display: "grid", gap: 4 }, children: [_jsx("h3", { id: "pk-co-title", style: { margin: 0, fontSize: 20, lineHeight: 1.3 }, children: title }), props.summary ? (_jsx("p", { style: { margin: 0, color: "var(--pk-muted,#475467)", fontSize: 14 }, children: props.summary })) : null] }));
+    if (code !== null) {
+        return (_jsxs("div", { role: "dialog", "aria-modal": "true", "aria-labelledby": "pk-co-title", "data-checkout-sheet": true, "data-screen": "scan", className: "pk-sheet", children: [_jsx("style", { children: CSS }), head, _jsx("p", { style: { margin: 0, fontWeight: 600 }, children: L.scanTitle }), props.renderQr ? (_jsx("div", { className: "pk-qr", "data-qr": true, children: props.renderQr(code) })) : null, showSats ? (_jsx("p", { className: "pk-sats", children: L.sats(props.sats.toLocaleString(locale)) })) : null, _jsx("p", { className: "pk-hint", children: L.scanHint }), _jsx("code", { className: "pk-code", "data-code": true, children: code }), _jsx("button", { type: "button", className: "pk-cta", onClick: copy, children: copied ? L.copied : L.copy }), _jsx("span", { role: "status", className: "pk-sr", children: copied ? L.copied : "" }), _jsx("button", { type: "button", className: "pk-link", onClick: () => {
+                        setCode(null);
+                        setCopied(false);
+                    }, children: L.back })] }));
+    }
+    return (_jsxs("div", { role: "dialog", "aria-modal": "true", "aria-labelledby": "pk-co-title", "data-checkout-sheet": true, "data-screen": "pay", className: "pk-sheet", children: [_jsx("style", { children: CSS }), head, _jsxs("fieldset", { className: "pk-methods", disabled: busy, children: [_jsx("legend", { className: "pk-sr", children: L.chooseMethod }), options.map((o) => (_jsxs("label", { className: "pk-opt", "data-method": o.id, children: [_jsx("input", { type: "radio", name: "pk-method", value: o.id, checked: picked === o.id, onChange: () => setPicked(o.id) }), _jsxs("span", { className: "pk-opt-body", children: [_jsx("strong", { children: o.label }), o.note ? _jsx("small", { children: o.note }) : null] })] }, o.id)))] }), showSats ? (_jsx("p", { className: "pk-sats", "data-sats": true, children: L.sats(props.sats.toLocaleString(locale)) })) : null, props.testMode && picked !== "bitcoin" ? (_jsx("small", { className: "pk-hint", children: L.testMode })) : null, failed ? _jsx("span", { role: "alert", children: L.failed }) : null, _jsx("button", { type: "button", className: "pk-cta", disabled: busy || !picked, onClick: pay, children: busy ? L.working : L.pay(amount) }), bitcoinPicked && props.onShowQr ? (_jsx("button", { type: "button", className: "pk-link", disabled: busy, onClick: scan, children: L.scanQr })) : null, props.onClose ? (_jsx("button", { type: "button", className: "pk-link", onClick: props.onClose, children: L.back })) : null] }));
 }
 export const DEFAULT_OWNKEY_LABELS = {
     title: "Use your own API key",

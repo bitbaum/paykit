@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import type { PayMethod } from "./checkout.js";
 import { formatChf, yearlySaving } from "./config.js";
 import type { BillingPeriod, PlanId, PlansConfig } from "./config.js";
@@ -79,6 +79,23 @@ const CSS = `
 .pk-toggle button[aria-pressed=true]{background:var(--pk-accent,#101828);color:var(--pk-on-accent,#fff)}
 .pk-trust{margin:16px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--pk-muted,#475467)}
 .pk-own{display:inline-block;margin-top:12px;padding:0;border:0;background:none;color:var(--pk-muted,#475467);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+.pk-sheet{display:grid;gap:14px;box-sizing:border-box;max-width:420px;width:100%;margin:0 auto;padding:20px;color:var(--pk-text,#101828)}
+.pk-methods{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.pk-opt{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 14px;border:1px solid var(--pk-border,#d0d5dd);border-radius:10px;background:var(--pk-card,#fff);cursor:pointer}
+.pk-opt input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.pk-opt::before{content:"";flex:none;width:18px;height:18px;border:2px solid var(--pk-muted,#475467);border-radius:50%;box-sizing:border-box}
+.pk-opt:has(input:checked){border-color:var(--pk-accent,#101828);box-shadow:0 0 0 1px var(--pk-accent,#101828)}
+.pk-opt:has(input:checked)::before{border-color:var(--pk-accent,#101828);background:radial-gradient(var(--pk-accent,#101828) 45%,transparent 50%)}
+.pk-opt:has(input:focus-visible){outline:3px solid var(--pk-focus,#2563eb);outline-offset:2px}
+.pk-opt-body{display:grid;gap:2px}.pk-opt-body small{color:var(--pk-muted,#475467);font-size:13px}
+.pk-sats,.pk-hint{margin:0;font-size:14px;color:var(--pk-muted,#475467)}
+.pk-qr{display:flex;justify-content:center;padding:12px;border:1px solid var(--pk-border,#d0d5dd);border-radius:12px;background:#fff}
+.pk-qr svg,.pk-qr img,.pk-qr canvas{max-width:100%;height:auto}
+.pk-code{display:block;max-height:4.5em;overflow:auto;overflow-wrap:anywhere;padding:8px 10px;border-radius:8px;background:var(--pk-code-bg,#f2f4f7);font-size:12px}
+.pk-link{min-height:44px;padding:0 8px;border:0;background:none;color:var(--pk-text,#101828);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+.pk-cta:disabled{opacity:.6;cursor:default}
+.pk-cta:focus-visible,.pk-link:focus-visible,.pk-own:focus-visible,.pk-toggle button:focus-visible{outline:3px solid var(--pk-focus,#2563eb);outline-offset:2px}
+.pk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;
 
 export type PlansScreenProps = {
@@ -315,93 +332,262 @@ function Features(props: {
   );
 }
 
-/* ───────────── Screen 2: how to pay ───────────── */
+/* ───────────── Screen 2: pay (and, for Bitcoin, scan) ───────────── */
 
 export type CheckoutLabels = {
-  title: string;
+  /** Heading: "Pay CHF 90 to Heidi". */
+  title: (amount: string, recipient: string) => string;
+  chooseMethod: string;
   bitcoin: string;
   card: string;
   twint: string;
   bitcoinNote: string;
+  cardNote: string;
+  twintNote: string;
+  /** The primary button on the picker screen: "Pay CHF 90". */
+  pay: (amount: string) => string;
+  /** "About 123,456 sats". */
+  sats: (formatted: string) => string;
+  scanQr: string;
+  scanTitle: string;
+  scanHint: string;
+  copy: string;
+  copied: string;
+  back: string;
   testMode: string;
   working: string;
   failed: string;
-  cancel: string;
 };
 
 export const DEFAULT_CHECKOUT_LABELS: CheckoutLabels = {
-  title: "How would you like to pay?",
-  bitcoin: "Bitcoin",
+  title: (amount, recipient) => `Pay ${amount} to ${recipient}`,
+  chooseMethod: "Pay with",
+  bitcoin: "Bitcoin via OrangeCat",
   card: "Card",
   twint: "TWINT",
   bitcoinNote: "One payment. It does not renew by itself.",
+  cardNote: "Visa, Mastercard and wallets",
+  twintNote: "Pay with the TWINT app",
+  pay: (amount) => `Pay ${amount}`,
+  sats: (n) => `About ${n} sats`,
+  scanQr: "Scan QR code",
+  scanTitle: "Scan with your Bitcoin wallet",
+  scanHint: "Open your wallet, scan the code, confirm. This page updates when the payment arrives.",
+  copy: "Copy payment code",
+  copied: "Copied",
+  back: "Back",
   testMode: "Test mode: no real payment is taken.",
   working: "One moment…",
   failed: "That did not work. Please try again.",
-  cancel: "Back",
 };
 
+/** An extra way to pay, switched on by the app's own config. */
+export type ExtraMethod = { id: string; label: string; note?: string };
+
 export type CheckoutSheetProps = {
-  summary: string;
+  /** Who is paid: the app or recipient name, shown in the heading. */
+  recipient: string;
+  /** What is charged, in CHF. */
+  amountChf: number;
+  /** The same price in sats, shown while Bitcoin is picked. The app's own rate. */
+  sats?: number;
+  /** Optional line under the heading, e.g. "Plus, yearly". */
+  summary?: string;
   methods: PayMethod[];
-  /** Start the checkout on the server; answer with the page to pay on (screen 3). */
-  onPay: (method: PayMethod) => Promise<string>;
+  /** More methods, by config. They go through `onPay` with their own id. */
+  extraMethods?: ExtraMethod[];
+  /** Start the checkout on the server; answer with the page to pay on. */
+  onPay: (method: string) => Promise<string>;
+  /**
+   * Turns on "Scan QR code" for Bitcoin: start the Bitcoin checkout and
+   * answer with what the QR encodes (`checkout.invoice`).
+   */
+  onShowQr?: () => Promise<string>;
+  /**
+   * Draws the QR for a string. Paykit ships no QR library: pass your own, e.g.
+   * `(v) => <QRCodeSVG value={v} size={216} marginSize={4} />` (qrcode.react).
+   * Without it the scan screen still shows the code to copy.
+   */
+  renderQr?: (value: string) => ReactNode;
   /** Go to the pay page. Default: `window.location.assign`. */
   navigate?: (url: string) => void;
   onClose?: () => void;
   /** Card and TWINT run on Stripe test keys: say so. */
   testMode?: boolean;
+  locale?: string;
   labels?: Partial<CheckoutLabels>;
 };
 
+type Option = { id: string; label: string; note?: string };
+
 export function CheckoutSheet(props: CheckoutSheetProps) {
   const L: CheckoutLabels = { ...DEFAULT_CHECKOUT_LABELS, ...props.labels };
-  const [busy, setBusy] = useState<PayMethod | null>(null);
+  const locale = props.locale ?? "en";
+  const options: Option[] = [
+    ...props.methods.map((m) => ({
+      id: m,
+      label: L[m],
+      note:
+        m === "bitcoin" ? L.bitcoinNote : m === "card" ? L.cardNote : L.twintNote,
+    })),
+    ...(props.extraMethods ?? []),
+  ];
+  const [picked, setPicked] = useState(options[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const go = props.navigate ?? ((url: string) => window.location.assign(url));
+  const amount = formatChf(props.amountChf, locale);
+  const title = L.title(amount, props.recipient);
+  const bitcoinPicked = picked === "bitcoin";
+  const showSats = bitcoinPicked && props.sats !== undefined && props.sats > 0;
 
-  async function pay(method: PayMethod) {
-    setBusy(method);
+  async function pay() {
+    setBusy(true);
     setFailed(false);
     try {
-      go(await props.onPay(method));
+      go(await props.onPay(picked));
     } catch {
       setFailed(true);
-      setBusy(null);
+      setBusy(false);
     }
+  }
+
+  async function scan() {
+    if (!props.onShowQr) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setCode(await props.onShowQr());
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  }
+
+  async function copy() {
+    if (code === null) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const head = (
+    <header style={{ display: "grid", gap: 4 }}>
+      <h3 id="pk-co-title" style={{ margin: 0, fontSize: 20, lineHeight: 1.3 }}>
+        {title}
+      </h3>
+      {props.summary ? (
+        <p style={{ margin: 0, color: "var(--pk-muted,#475467)", fontSize: 14 }}>
+          {props.summary}
+        </p>
+      ) : null}
+    </header>
+  );
+
+  if (code !== null) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pk-co-title"
+        data-checkout-sheet
+        data-screen="scan"
+        className="pk-sheet"
+      >
+        <style>{CSS}</style>
+        {head}
+        <p style={{ margin: 0, fontWeight: 600 }}>{L.scanTitle}</p>
+        {props.renderQr ? (
+          <div className="pk-qr" data-qr>
+            {props.renderQr(code)}
+          </div>
+        ) : null}
+        {showSats ? (
+          <p className="pk-sats">{L.sats(props.sats!.toLocaleString(locale))}</p>
+        ) : null}
+        <p className="pk-hint">{L.scanHint}</p>
+        <code className="pk-code" data-code>
+          {code}
+        </code>
+        <button type="button" className="pk-cta" onClick={copy}>
+          {copied ? L.copied : L.copy}
+        </button>
+        <span role="status" className="pk-sr">
+          {copied ? L.copied : ""}
+        </span>
+        <button
+          type="button"
+          className="pk-link"
+          onClick={() => {
+            setCode(null);
+            setCopied(false);
+          }}
+        >
+          {L.back}
+        </button>
+      </div>
+    );
   }
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={L.title}
+      aria-labelledby="pk-co-title"
       data-checkout-sheet
-      style={{ display: "grid", gap: 12 }}
+      data-screen="pay"
+      className="pk-sheet"
     >
       <style>{CSS}</style>
-      <h3 style={{ margin: 0 }}>{L.title}</h3>
-      <p style={{ margin: 0 }}>{props.summary}</p>
-      {props.methods.map((m) => (
-        <div key={m}>
-          <button
-            type="button"
-            className="pk-cta"
-            disabled={busy !== null}
-            onClick={() => pay(m)}
-          >
-            {busy === m ? L.working : L[m]}
-          </button>
-          {m === "bitcoin" ? <small>{L.bitcoinNote}</small> : null}
-        </div>
-      ))}
-      {props.testMode && props.methods.some((m) => m !== "bitcoin") ? (
-        <small>{L.testMode}</small>
+      {head}
+      <fieldset className="pk-methods" disabled={busy}>
+        <legend className="pk-sr">{L.chooseMethod}</legend>
+        {options.map((o) => (
+          <label key={o.id} className="pk-opt" data-method={o.id}>
+            <input
+              type="radio"
+              name="pk-method"
+              value={o.id}
+              checked={picked === o.id}
+              onChange={() => setPicked(o.id)}
+            />
+            <span className="pk-opt-body">
+              <strong>{o.label}</strong>
+              {o.note ? <small>{o.note}</small> : null}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {showSats ? (
+        <p className="pk-sats" data-sats>
+          {L.sats(props.sats!.toLocaleString(locale))}
+        </p>
+      ) : null}
+      {props.testMode && picked !== "bitcoin" ? (
+        <small className="pk-hint">{L.testMode}</small>
       ) : null}
       {failed ? <span role="alert">{L.failed}</span> : null}
+      <button
+        type="button"
+        className="pk-cta"
+        disabled={busy || !picked}
+        onClick={pay}
+      >
+        {busy ? L.working : L.pay(amount)}
+      </button>
+      {bitcoinPicked && props.onShowQr ? (
+        <button type="button" className="pk-link" disabled={busy} onClick={scan}>
+          {L.scanQr}
+        </button>
+      ) : null}
       {props.onClose ? (
-        <button type="button" className="pk-own" onClick={props.onClose}>
-          {L.cancel}
+        <button type="button" className="pk-link" onClick={props.onClose}>
+          {L.back}
         </button>
       ) : null}
     </div>

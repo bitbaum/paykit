@@ -137,7 +137,36 @@ export const plans = definePlans({
 />;
 ```
 
-**Checkout is three screens**: the plans, `CheckoutSheet` (Bitcoin, Card, TWINT: one tap), and the provider's own pay page. Server side, `startPlanCheckout({ config, providers, method, period, reference, chfToSats })` returns the checkout to send the buyer to: Bitcoin through your OrangeCat provider (priced in whole SAT by the `chfToSats` you supply), card and TWINT through Stripe.
+**Checkout is at most three screens**: the plans; `CheckoutSheet`, one "Pay CHF 90 to Heidi" screen; and either the provider's own pay page (card, TWINT) or, for Bitcoin, the "Scan QR code" view inside the same sheet. Server side, `startPlanCheckout({ config, providers, method, period, reference, chfToSats })` returns the checkout to send the buyer to: Bitcoin through your OrangeCat provider (priced in whole SAT by the `chfToSats` you supply), card and TWINT through Stripe.
+
+```
+ Pay CHF 90 to Heidi                      Scan with your Bitcoin wallet
+ Plus, yearly                             ┌──────────────┐
+ (•) Bitcoin via OrangeCat                │   QR code    │   About 120,000 sats
+     One payment. It does not renew…      └──────────────┘
+ ( ) Card          Visa, Mastercard…      lnbc1…  (the code, to copy)
+ ( ) TWINT         Pay with the TWINT app [ Copy payment code ]   <- the one button
+ About 120,000 sats                       Back
+ [ Pay CHF 90 ]   <- the one button
+ Scan QR code  ·  Back
+```
+
+Each screen has exactly one filled button. The method list is native radio inputs in a fieldset (arrow keys, visible focus ring, 44px rows), the sheet is at most 420px wide and fills a 390px phone. The CHF amount and recipient are always in the heading; sats appear only while Bitcoin is picked (`sats` is your own rate, like `chfToSats`). Extra methods appear only when you pass `extraMethods` (they reach `onPay` with their own id). The UI never says "Lightning".
+
+```tsx
+import { QRCodeSVG } from 'qrcode.react'; // your app's own QR library: paykit ships none
+
+<CheckoutSheet
+  recipient="Heidi" amountChf={90} sats={120000} summary="Plus, yearly"
+  methods={availableMethods(providers)}
+  onPay={(method) => startOnServer(method)}              // answers the page to pay on
+  onShowQr={() => startBitcoinOnServer()}                // answers checkout.invoice; turns on "Scan QR code"
+  renderQr={(value) => <QRCodeSVG value={value} size={216} marginSize={4} />}
+  testMode
+/>
+```
+
+Without `renderQr` the scan view still shows the code with its copy button. Screenshots are not included: the layout above is the checked structure, asserted in `test/vitest/plans.test.tsx`; it has not been viewed in a real browser.
 
 **Stripe is test mode only and behind a flag.** `stripeTestOnlyProvider(config, env)` returns `null` unless `STRIPE_TEST_ONLY=1`, and throws `StripeLiveKeyRefusedError` for any key that is not `sk_test_` / `rk_test_`. Pass its result as `providers.card`; `CheckoutSheet` shows a "test mode, no real payment" line with `testMode`.
 
