@@ -105,6 +105,73 @@ const checkout = await provider.createCheckout({ plan: month, reference: user.id
 
 An app can offer more than one provider at once: each stored checkout says which provider made it, and each provider gets its own webhook path.
 
+## Plans screen and your own API key
+
+`@bitbaum/paykit/plans/react` is the pricing page, from config: up to three cards (Free, a paid plan, Organisations), a yearly toggle that starts on with a saving worked out from your two prices (and none shown when yearly is not cheaper), one button per card, the paid card first on a phone, a "Models" row, and three trust lines (prices in CHF; hosted in the EU, Germany, Hetzner; Bitcoin passes do not renew automatically). `definePlans` refuses the word "unlimited" and token counts anywhere in the copy.
+
+```tsx
+import { definePlans } from '@bitbaum/paykit/plans';
+import { PlansScreen, CheckoutSheet, OwnKeySheet } from '@bitbaum/paykit/plans/react';
+
+export const plans = definePlans({
+  salesEnabled: process.env.SALES_ENABLED === '1', // false: the paid button reads "Coming soon, get notified"
+  free: { name: 'Free', allowance: 'A small daily amount', features: ['Core lessons'], models: 'Free model' },
+  paid: {
+    name: 'Plus',
+    monthlyChf: 9,
+    yearlyChf: 90,
+    allowance: 'CHF 4 of AI use every month',
+    features: ['Spoken answers'],
+    models: 'Standard model',
+    providerRefs: { bitcoin: orangeCatProductId },
+  },
+  org: { name: 'Organisations', features: ['Seats'], models: 'Standard model', contactHref: 'mailto:hello@example.org' },
+});
+
+<PlansScreen
+  config={plans}
+  currentPlan={me.plan}            // 'free' hides the own-key link: own keys are for paid plans
+  onChoose={({ plan, period }) => openCheckout(period)}
+  onNotify={(email) => saveNotifyEmail(email)} // while salesEnabled is false
+  onOpenOwnKey={() => setSheet('key')}
+/>;
+```
+
+**Checkout is at most three screens**: the plans; `CheckoutSheet`, one "Pay CHF 90 to Heidi" screen; and either the provider's own pay page (card, TWINT) or, for Bitcoin, the "Scan QR code" view inside the same sheet. Server side, `startPlanCheckout({ config, providers, method, period, reference, chfToSats })` returns the checkout to send the buyer to: Bitcoin through your OrangeCat provider (priced in whole SAT by the `chfToSats` you supply), card and TWINT through Stripe.
+
+```
+ Pay CHF 90 to Heidi                      Scan with your Bitcoin wallet
+ Plus, yearly                             ┌──────────────┐
+ (•) Bitcoin via OrangeCat                │   QR code    │   About 120,000 sats
+     One payment. It does not renew…      └──────────────┘
+ ( ) Card          Visa, Mastercard…      lnbc1…  (the code, to copy)
+ ( ) TWINT         Pay with the TWINT app [ Copy payment code ]   <- the one button
+ About 120,000 sats                       Back
+ [ Pay CHF 90 ]   <- the one button
+ Scan QR code  ·  Back
+```
+
+Each screen has exactly one filled button. The method list is native radio inputs in a fieldset (arrow keys, visible focus ring, 44px rows), the sheet is at most 420px wide and fills a 390px phone. The CHF amount and recipient are always in the heading; sats appear only while Bitcoin is picked (`sats` is your own rate, like `chfToSats`). Extra methods appear only when you pass `extraMethods` (they reach `onPay` with their own id). The UI never says "Lightning".
+
+```tsx
+import { QRCodeSVG } from 'qrcode.react'; // your app's own QR library: paykit ships none
+
+<CheckoutSheet
+  recipient="Heidi" amountChf={90} sats={120000} summary="Plus, yearly"
+  methods={availableMethods(providers)}
+  onPay={(method) => startOnServer(method)}              // answers the page to pay on
+  onShowQr={() => startBitcoinOnServer()}                // answers checkout.invoice; turns on "Scan QR code"
+  renderQr={(value) => <QRCodeSVG value={value} size={216} marginSize={4} />}
+  testMode
+/>
+```
+
+Without `renderQr` the scan view still shows the code with its copy button. Screenshots are not included: the layout above is the checked structure, asserted in `test/vitest/plans.test.tsx`; it has not been viewed in a real browser.
+
+**Stripe is test mode only and behind a flag.** `stripeTestOnlyProvider(config, env)` returns `null` unless `STRIPE_TEST_ONLY=1`, and throws `StripeLiveKeyRefusedError` for any key that is not `sk_test_` / `rk_test_`. Pass its result as `providers.card`; `CheckoutSheet` shows a "test mode, no real payment" line with `testMode`.
+
+`OwnKeySheet` is the "Use your own API key" sheet: a provider and a password field, a call to your server (`onSave`), and only the last four characters shown back. Store the key with `@bitbaum/ai-kit/key-vault` (AES-256-GCM); calls on it skip the allowance. Words in all three components are `labels` props, colours are CSS variables (`--pk-accent`, `--pk-border`, `--pk-muted`).
+
 ## Licence
 
 MIT

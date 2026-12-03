@@ -1,6 +1,6 @@
 {
   "name": "@bitbaum/paykit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Let a website get paid without holding the money. Sell time-boxed passes through a payment provider (Bitcoin through an OrangeCat account; cards, TWINT and wallets through a Stripe account), classify a pasted Bitcoin receive string, and record a shown code (Twint, another currency) the visitor pays in their own app.",
   "license": "MIT",
   "author": "Mao Nakamoto",
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/bitbaum/paykit/issues"
   },
-  "keywords": ["bitcoin", "lightning", "payments", "headless", "checkout", "webhook", "orangecat", "stripe", "twint"],
+  "keywords": ["bitcoin", "lightning", "payments", "headless", "checkout", "webhook", "orangecat", "stripe", "twint", "plans", "pricing", "byok"],
   "type": "module",
   "sideEffects": false,
   "packageManager": "pnpm@11.25.0",
@@ -39,16 +39,38 @@
     "./stripe": {
       "types": "./dist/stripe/index.d.ts",
       "default": "./dist/stripe/index.js"
+    },
+    "./plans": {
+      "types": "./dist/plans/index.d.ts",
+      "default": "./dist/plans/index.js"
+    },
+    "./plans/react": {
+      "types": "./dist/plans/react.d.ts",
+      "default": "./dist/plans/react.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js && vitest run --maxWorkers=2",
     "verify": "pnpm run typecheck && pnpm run build && pnpm test"
   },
   "devDependencies": {
     "@types/node": "^26.4.1",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@types/react-dom": "^19.3.0",
+    "vitest": "^5.1.2",
+    "happy-dom": "^21.0.0"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }
